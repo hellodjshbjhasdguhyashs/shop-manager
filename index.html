@@ -78,7 +78,7 @@ $('connect').onclick=()=>{
  const url=$('projectUrl').value.trim(),key=$('anonKey').value.trim();
  if(!url.startsWith('https://')||!key){$('setupMsg').textContent='Enter a valid project URL and publishable/anon key.';return;}
  if(!window.supabase){$('setupMsg').textContent='Supabase library did not load. Refresh and try again.';return;}
- client=window.supabase.createClient(url,key);
+ localStorage.setItem('shopManagerProjectUrl',url);localStorage.setItem('shopManagerAnonKey',key);client=window.supabase.createClient(url,key);
  $('setup').classList.add('hidden');$('auth').classList.remove('hidden');
 };
 $('signIn').onclick=async()=>{const {error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('authMsg').textContent=error?error.message:'Signed in.';if(!error)await showApp();};
