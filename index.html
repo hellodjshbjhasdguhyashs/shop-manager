@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop Manager</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141d30;--line:#293650;--muted:#9eabc1;--accent:#68a4ff;--good:#75d6a1}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#0b1020,#111b30);color:#f5f7fb;font:15px system-ui, sans-serif}
+header{padding:24px max(20px,calc((100% - 1100px)/2));border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:15px}
+h1{font-size:24px;margin:0}main{max-width:1100px;margin:28px auto;padding:0 18px}.muted{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}input,textarea,select{width:100%;background:#0c1425;color:#fff;border:1px solid var(--line);border-radius:9px;padding:12px;font:inherit}textarea{min-height:76px;resize:vertical}
+button{border:0;border-radius:9px;padding:11px 16px;background:var(--accent);color:#071225;font-weight:700;cursor:pointer}button.secondary{background:#293650;color:#fff}button.danger{background:#632d3a;color:#fff}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}.hidden{display:none!important}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px}.status{color:var(--good)}.notice{padding:12px;border-radius:10px;background:#172b48;color:#cfe2ff;line-height:1.5}.product-img{width:48px;height:48px;object-fit:cover;border-radius:8px;background:#26334a}
+@media(max-width:650px){.grid{grid-template-columns:1fr}table{font-size:13px}th:nth-child(3),td:nth-child(3){display:none}header{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<header><div><h1>🛍️ Shop Manager</h1><div class="muted">Manage the products and prices shown in your main shop.</div></div><button id="logout" class="secondary hidden">Log out</button></header>
+<main>
+<section id="setup" class="panel">
+<h2>Connect your Supabase project</h2>
+<p class="muted">This manager uses Supabase for sign-in and product storage. Add your project's URL and publishable anon key below. These are browser-safe values; never put a service-role key here.</p>
+<div class="grid"><div><label for="projectUrl">Supabase Project URL</label><input id="projectUrl" placeholder="https://your-project.supabase.co"></div><div><label for="anonKey">Supabase publishable / anon key</label><input id="anonKey" placeholder="sb_publishable_... or legacy anon key"></div></div>
+<div class="actions"><button id="connect">Connect</button></div><p id="setupMsg" class="muted"></p>
+</section>
+<section id="auth" class="panel hidden"><h2>Manager sign in</h2><div class="grid"><div><label>Email</label><input id="email" type="email" autocomplete="username"></div><div><label>Password</label><input id="password" type="password" autocomplete="current-password"></div></div><div class="actions"><button id="signIn">Sign in</button><button id="signUp" class="secondary">Create manager account</button></div><p id="authMsg" class="muted"></p></section>
+<section id="app" class="hidden">
+<div class="panel"><h2 id="formTitle">Add a product</h2><form id="productForm">
+<input id="productId" type="hidden">
+<div class="grid">
+<div><label for="name">Product name *</label><input id="name" required maxlength="120" placeholder="e.g. Wireless mouse"></div>
+<div><label for="price">Selling price (£) *</label><input id="price" required type="number" min="0" step="0.01" placeholder="12.99"></div>
+<div><label for="category">Category</label><input id="category" maxlength="60" placeholder="Accessories"></div>
+<div><label for="image">Image URL (optional)</label><input id="image" type="url" placeholder="https://..."></div>
+</div>
+<div style="margin-top:14px"><label for="description">Description</label><textarea id="description" maxlength="1000" placeholder="Product details"></textarea></div>
+<div class="grid" style="margin-top:14px"><div><label for="availability">Availability</label><select id="availability"><option value="available">Available</option><option value="unavailable">Unavailable</option></select></div><div><label for="sort">Display order</label><input id="sort" type="number" value="0" step="1"></div></div>
+<div class="actions"><button id="save" type="submit">Add product</button><button id="cancelEdit" type="button" class="secondary hidden">Cancel edit</button></div><p id="formMsg" class="muted"></p>
+</form></div>
+<div class="panel"><h2>Your products</h2><p class="muted">Prices are displayed exactly as entered. No markup or automatic price changes.</p><div id="productList" class="muted">Loading products…</div></div>
+</section>
+<section class="panel"><h3>One-time database setup</h3><p class="muted">In Supabase, open SQL Editor → New query, paste the SQL below and run it. This creates the products table and restricts editing to the signed-in account that owns each product. Products marked available can be read by your public main shop.</p>
+<pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1221;padding:14px;border-radius:10px;font-size:12px">create table if not exists public.shop_products (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  price numeric(10,2) not null check (price >= 0),
+  category text not null default '',
+  description text not null default '',
+  image_url text not null default '',
+  availability text not null default 'available' check (availability in ('available','unavailable')),
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table public.shop_products enable row level security;
+grant select on public.shop_products to anon, authenticated;
+grant insert, update, delete on public.shop_products to authenticated;
+create policy "Public can view available products" on public.shop_products
+for select to anon using (availability = 'available');
+create policy "Owners can view their products" on public.shop_products
+for select to authenticated using (auth.uid() = owner_id);
+create policy "Owners can add products" on public.shop_products
+for insert to authenticated with check (auth.uid() = owner_id);
+create policy "Owners can update products" on public.shop_products
+for update to authenticated using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+create policy "Owners can delete products" on public.shop_products
+for delete to authenticated using (auth.uid() = owner_id);</pre>
+<button class="secondary" id="copySql">Copy SQL</button><p class="muted">Important: disable public sign-ups after creating your manager account in Supabase Authentication settings. Do not share your password or service-role key.</p></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+let client=null, editing=null;
+const $=id=>document.getElementById(id);
+const sql=$('copySql').previousElementSibling.textContent;
+$('copySql').onclick=async()=>{await navigator.clipboard.writeText(sql);$('copySql').textContent='Copied SQL';};
+$('connect').onclick=()=>{
+ const url=$('projectUrl').value.trim(),key=$('anonKey').value.trim();
+ if(!url.startsWith('https://')||!key){$('setupMsg').textContent='Enter a valid project URL and publishable/anon key.';return;}
+ if(!window.supabase){$('setupMsg').textContent='Supabase library did not load. Refresh and try again.';return;}
+ client=window.supabase.createClient(url,key);
+ $('setup').classList.add('hidden');$('auth').classList.remove('hidden');
+};
+$('signIn').onclick=async()=>{const {error}=await client.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});$('authMsg').textContent=error?error.message:'Signed in.';if(!error)await showApp();};
+$('signUp').onclick=async()=>{const {error}=await client.auth.signUp({email:$('email').value.trim(),password:$('password').value});$('authMsg').textContent=error?error.message:'Account request sent. Check your email to confirm, then sign in.';};
+$('logout').onclick=async()=>{await client.auth.signOut();$('app').classList.add('hidden');$('auth').classList.remove('hidden');$('logout').classList.add('hidden');};
+async function showApp(){const {data}=await client.auth.getSession();if(!data.session)return;$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('logout').classList.remove('hidden');await loadProducts();}
+async function loadProducts(){const {data,error}=await client.from('shop_products').select('*').order('sort_order').order('created_at',{ascending:false});if(error){$('productList').textContent=error.message;return;}if(!data.length){$('productList').textContent='No products yet. Add your first product above.';return;}
+ const table=document.createElement('table');table.innerHTML='<thead><tr><th>Item</th><th>Price</th><th>Category</th><th>Status</th><th>Actions</th></tr></thead>';const tbody=document.createElement('tbody');
+ data.forEach(p=>{const tr=document.createElement('tr');const img=p.image_url?'<img class="product-img" src="'+escapeAttr(p.image_url)+'" alt="">':'<span>📦</span>';tr.innerHTML='<td>'+img+' <strong>'+escapeHtml(p.name)+'</strong></td><td>£'+Number(p.price).toFixed(2)+'</td><td>'+escapeHtml(p.category||'—')+'</td><td>'+escapeHtml(p.availability)+'</td><td><button class="secondary" data-edit="'+p.id+'">Edit</button> <button class="danger" data-delete="'+p.id+'">Delete</button></td>';tbody.appendChild(tr);});table.appendChild(tbody);$('productList').replaceChildren(table);
+ table.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(data.find(p=>p.id===b.dataset.edit)));
+ table.querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Delete this product?'))return;const {error}=await client.from('shop_products').delete().eq('id',b.dataset.delete);if(error)alert(error.message);else await loadProducts();});
+}
+function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function escapeAttr(v){return escapeHtml(v);}
+function editProduct(p){editing=p.id;$('productId').value=p.id;$('name').value=p.name;$('price').value=p.price;$('category').value=p.category;$('image').value=p.image_url;$('description').value=p.description;$('availability').value=p.availability;$('sort').value=p.sort_order;$('formTitle').textContent='Edit product';$('save').textContent='Save changes';$('cancelEdit').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
+function resetForm(){$('productForm').reset();editing=null;$('productId').value='';$('formTitle').textContent='Add a product';$('save').textContent='Add product';$('cancelEdit').classList.add('hidden');$('sort').value=0;}
+$('cancelEdit').onclick=resetForm;
+$('productForm').onsubmit=async e=>{e.preventDefault();const {data:{user}}=await client.auth.getUser();const payload={owner_id:user.id,name:$('name').value.trim(),price:Number($('price').value),category:$('category').value.trim(),image_url:$('image').value.trim(),description:$('description').value.trim(),availability:$('availability').value,sort_order:Number($('sort').value)||0,updated_at:new Date().toISOString()};const result=editing?await client.from('shop_products').update(payload).eq('id',editing):await client.from('shop_products').insert(payload);$('formMsg').textContent=result.error?result.error.message:'Product saved.';if(!result.error){resetForm();await loadProducts();}};
+(async()=>{const savedUrl=localStorage.getItem('shopManagerProjectUrl'),savedKey=localStorage.getItem('shopManagerAnonKey');if(savedUrl)$('projectUrl').value=savedUrl;if(savedKey)$('anonKey').value=savedKey;})();
+</script>
+</body></html>
